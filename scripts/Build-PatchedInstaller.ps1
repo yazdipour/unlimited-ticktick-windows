@@ -39,13 +39,16 @@ function Get-PayloadPath([string]$Root, [string]$RelativePath) {
     }
     return Join-Path $Root $RelativePath
 }
-
 function Copy-AppPayload([string]$ExtractedDirectory, [string]$PayloadDirectory) {
     $inFiles = $false
     $count = 0
     # Only unconditional app-local copies with ignoreversion are supported. Fail closed
     # on other flags/conditions rather than silently changing installation semantics.
-    $filePattern = '^Source: "\{app\}\\(?<source>[^"]+)"; DestDir: "\{app\}(?<directory>\\[^"]+)?"; (?:DestName: "(?<name>[^"]+)"; )?Flags: ignoreversion\s*$'
+    # skipifsourcedoesntexist is modeled exactly: missing sources are skipped, matching
+    # what Inno Setup does at compile time.
+    $filePattern = '^Source: "\{app\}\\(?<source>[^"]+)"; DestDir: "\{app\}(?<directory>\\[^"]+)?"; (?:DestName: "(?<name>[^"]+)"; )?Flags: (?<flags>(?:ignoreversion|skipifsourcedoesntexist)(?:\s+(?:ignoreversion|skipifsourcedoesntexist))*)\s*$'
+    $allowedFlags = @('ignoreversion', 'skipifsourcedoesntexist')
+
     foreach ($line in Get-Content -LiteralPath (Join-Path $ExtractedDirectory 'install_script.iss')) {
         if ($line -match '^\[(.+)\]\s*$') {
             $inFiles = $Matches[1] -eq 'Files'
@@ -58,10 +61,29 @@ function Copy-AppPayload([string]$ExtractedDirectory, [string]$PayloadDirectory)
             throw "Unsupported installer file entry: $line"
         }
         $entry = $Matches
+
+        $flagTokens = @($entry.flags -split '\s+' | Where-Object { $_ })
+        $unexpected = @($flagTokens | Where-Object { $_ -notin $allowedFlags })
+        if ($unexpected.Count -gt 0) {
+            throw "Unsupported installer flags '$($unexpected -join ', ')': $line"
+        }
+        if ('ignoreversion' -notin $flagTokens) {
+            throw "Installer file entry must include ignoreversion: $line"
+        }
+        $skipIfMissing = 'skipifsourcedoesntexist' -in $flagTokens
+
         $source = Get-PayloadPath (Join-Path $ExtractedDirectory '{app}') $entry.source
-        $name = if ($entry.ContainsKey('name')) { $entry.name } else { [IO.Path]::GetFileName($source) }
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            if ($skipIfMissing) {
+                Write-Host "Skipping missing optional payload: $($entry.source)"
+                continue
+            }
+            throw "Payload source not found: $($entry.source)"
+        }
+
+        $name = if ($entry.ContainsKey('name') -and $entry.name) { $entry.name } else { [IO.Path]::GetFileName($source) }
         if ($name -match '[\\/]') { throw "Invalid destination filename: $name" }
-        $directory = if ($entry.ContainsKey('directory')) { $entry.directory.TrimStart('\') } else { '' }
+        $directory = if ($entry.ContainsKey('directory') -and $entry.directory) { $entry.directory.TrimStart('\') } else { '' }
         $relativeDestination = if ($directory) { "$directory\$name" } else { $name }
         $destination = Get-PayloadPath $PayloadDirectory $relativeDestination
         New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
