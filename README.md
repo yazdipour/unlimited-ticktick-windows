@@ -78,7 +78,7 @@ docker run --rm -v "/path/to/directory:/data" ttpatcher "/data/TickTick.exe"
 ./scripts/Build-PatchedInstaller.ps1 -InstallerUrl "https://example.com/ticktick-setup.exe"
 ```
 
-Output: `artifacts/installer/TickTick Unlimited.exe`. For subsequent runs, pass a fresh `-OutputDirectory`; existing installers are not overwritten. Working files stay in that directory for inspection and can be removed manually afterward. Repository-root `tick_win_setup*.exe` files and `artifacts/` are ignored by Git.
+Output: `artifacts/installer/TickTick Unlimited.exe`, using the repository's `ticktick.ico` as the installer icon. For subsequent runs, pass a fresh `-OutputDirectory`; existing installers are not overwritten. Working files stay in that directory for inspection and can be removed manually afterward. Repository-root `tick_win_setup*.exe` files and `artifacts/` are ignored by Git.
 
 Internet access is required even for local input: the script downloads checksum-pinned portable [Inno Unpacker](https://github.com/jrathlev/InnoUnpacker-Windows-GUI) and [Inno Setup 6.7.0](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_0) tools. Neither tool is installed system-wide. The extractor supports Inno Setup through 6.7.3; unsupported formats or file-copy rules fail instead of producing a partial package. Duplicate file destinations are resolved in original installation order.
 
